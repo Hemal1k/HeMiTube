@@ -1,8 +1,8 @@
 # HeMiTube
 
-A browser extension that makes YouTube calmer and more comfortable: a real theater mode, the dislike count back,
-the quality and codecs you want, and no Shorts if you like. For Chromium browsers (Chrome, Edge, Brave, Opera, Vivaldi), Manifest V3.
-English and Czech.
+A browser extension for a calmer, cleaner YouTube: a real theater mode, the dislike count back, the video quality you want
+and less clutter – Shorts hidden if you like. For Chrome, Edge, Brave, Opera, Vivaldi and other Chromium browsers
+(Manifest V3), in English and Czech.
 
 <p>
 <picture>
