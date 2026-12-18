@@ -343,12 +343,15 @@ try {
         document.getElementById('status-list').hidden = false;
         document.getElementById('reload-notice').hidden = false;
         const height = Math.ceil(document.body.getBoundingClientRect().bottom);
+        const part = (el) => (el.id ? '#' + el.id : el.tagName.toLowerCase()) + '=' + Math.round(el.getBoundingClientRect().height);
+        const parts = [...document.body.querySelectorAll(':scope > *, :scope > * > *')].filter((el) => el.offsetParent !== null).map(part).join(' ');
         document.getElementById('status-list').hidden = true;
         document.getElementById('reload-notice').hidden = true;
         document.getElementById('status-empty').hidden = false;
-        return height;
-      })()`);
-      assert(popupHeight <= 600, `popup je vysoký ${popupHeight} px (limit 600)`);
+        return JSON.stringify({ height, parts });
+      })()`).then(JSON.parse);
+      // Při překročení vypíše výšky částí popupu, aby bylo vidět, co narostlo.
+      assert(popupHeight.height <= 600, `popup je vysoký ${popupHeight.height} px (limit 600): ${popupHeight.parts}`);
       await popup.evaluate(`document.querySelector('#codec-chips button[data-codec=av1]').click(), true`);
       await ext.waitFor(`${getSettings}.then((s) => s.codecs.enabled && s.codecs.disabled.includes('av1'))`, { timeout: 5000, label: 'AV1 vypnuto' });
       await popup.waitFor(`document.querySelector('#codec-chips button[data-codec=av1]').getAttribute('aria-pressed') === 'false'`, { timeout: 5000 });
@@ -361,7 +364,7 @@ try {
       const message = await popup.waitFor(`document.querySelector('#codec-message').textContent`, { timeout: 3000 });
       const stored = await ext.evaluate(getSettings);
       assert(!stored.codecs.disabled.includes('h264'), 'vypnuly se všechny kodeky');
-      return `výška ${popupHeight} px ≤ 600, kvalita 1080 a AV1+VP9 vypnuté uloženy, poslední kodek chráněn („${message}“)`;
+      return `výška ${popupHeight.height} px ≤ 600, kvalita 1080 a AV1+VP9 vypnuté uloženy, poslední kodek chráněn („${message}“)`;
     } finally {
       await patchSettings({ quality: { preferred: 'screen' }, codecs: { enabled: false, disabled: [] }, hideShorts: { enabled: false }, playback: { enabled: false } });
       await cdp.send('Target.closeTarget', { targetId });
