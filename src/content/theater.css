@@ -119,3 +119,10 @@ html[ytk-in-theater][ytk-no-ambient] #cinematics-full-bleed-container {
   85% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* Automatická kvalita: záložní klikání do menu nastavení probíhá neviditelně. */
+.ytk-quiet-menu .ytp-settings-menu,
+.ytk-quiet-menu .ytp-popup.ytp-settings-menu {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

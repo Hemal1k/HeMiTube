@@ -5,11 +5,27 @@
  * Když API nezabere, jednou za video se použije záloha: klikání do menu kvality (postup od avi12).
  */
 import { SELECTORS, q, qAll, YT } from '../shared/selectors.js';
-import { effectivePreferred } from '../shared/quality-logic.js';
+import { effectivePreferred, parseLabel, QUALITY_KEYS } from '../shared/quality-logic.js';
 import { debounce, getPageInfo, sleep } from '../shared/utils.js';
 
 const VERIFY_DELAY_MS = 1500;
+const VERIFY_ATTEMPTS = 2;
 const QUALITY_TEXT_RE = /^\s*\d{3,4}p/;
+const QUIET_MENU_CLASS = 'ytk-quiet-menu';
+
+/** Je cílová kvalita nastavená? Porovnává název i výšku (štítek „1080p60“ = 1080). */
+function reached(info, result) {
+  if (info.quality === result.target) return true;
+  const keyHeight = Number(Object.keys(QUALITY_KEYS).find((height) => QUALITY_KEYS[height] === info.quality));
+  return (keyHeight || parseLabel(info.qualityLabel).height) === result.targetHeight;
+}
+
+/** Menu nastavení je otevřené (aria-expanded, nebo viditelné menu, když atribut chybí). */
+function menuOpen(player, button) {
+  if (button.getAttribute('aria-expanded') === 'true') return true;
+  const menu = player.querySelector('.ytp-settings-menu');
+  return Boolean(menu && menu.style.display !== 'none' && menu.offsetParent !== null);
+}
 
 export function initQuality(ctx) {
   const isEmbed = location.pathname.startsWith('/embed/');
@@ -51,10 +67,13 @@ export function initQuality(ctx) {
       if (!result?.ok) return; // přehrávač ještě není připravený → zkusí se při dalším canplay
       appliedKey = key;
 
-      await sleep(VERIFY_DELAY_MS);
-      if (videoId !== page.videoId || !relevant()) return;
-      const info = await ctx.bridge.call('getPlayerInfo').catch(() => null);
-      if (!info || info.adShowing || info.quality === result.target) return;
+      // Přepnutí kvality může trvat déle (pomalé načítání) → ověřit dvakrát, než přijde na řadu menu.
+      for (let attempt = 0; attempt < VERIFY_ATTEMPTS; attempt += 1) {
+        await sleep(VERIFY_DELAY_MS);
+        if (videoId !== page.videoId || !relevant()) return;
+        const info = await ctx.bridge.call('getPlayerInfo').catch(() => null);
+        if (!info || info.adShowing || !info.quality || reached(info, result)) return;
+      }
       if (fallbackDoneFor === videoId) return;
       fallbackDoneFor = videoId;
       await menuFallback(result.targetHeight);
@@ -66,24 +85,31 @@ export function initQuality(ctx) {
 
   const schedule = debounce(apply, 300);
 
+  // Menu nastavení je při záloze skryté (třída na přehrávači, CSS v theater.css), uživatel ho nevidí.
   async function menuFallback(height) {
     const player = q('player');
     const button = q('settingsButton', player);
-    if (!player || !button || button.getAttribute('aria-expanded') === 'true') return;
-    button.click();
-    await sleep(200);
-    const row = qAll('settingsMenuItem', player).find((item) =>
-      /\d{3,4}p/.test(q('menuItemContent', item)?.textContent ?? ''),
-    );
-    if (row) row.click();
-    else q('qualityDropDownTrigger', player)?.click();
-    await sleep(200);
-    const options = [...player.querySelectorAll([...SELECTORS.settingsMenuItem, ...SELECTORS.qualityDropDownOption].join(','))]
-      .filter((item) => QUALITY_TEXT_RE.test(item.textContent ?? '') && !q('premiumLabel', item));
-    options.find((item) => parseInt(item.textContent, 10) === height)?.click();
-    await sleep(150);
-    if (button.getAttribute('aria-expanded') === 'true') button.click();
-    button.blur();
+    if (!player || !button || menuOpen(player, button)) return;
+    player.classList.add(QUIET_MENU_CLASS);
+    try {
+      button.click();
+      await sleep(200);
+      const row = qAll('settingsMenuItem', player).find((item) =>
+        /\d{3,4}p/.test(q('menuItemContent', item)?.textContent ?? ''),
+      );
+      if (row) row.click();
+      else q('qualityDropDownTrigger', player)?.click();
+      await sleep(200);
+      const options = [...player.querySelectorAll([...SELECTORS.settingsMenuItem, ...SELECTORS.qualityDropDownOption].join(','))]
+        .filter((item) => QUALITY_TEXT_RE.test(item.textContent ?? '') && !q('premiumLabel', item));
+      options.find((item) => parseInt(item.textContent, 10) === height)?.click();
+      await sleep(150);
+      if (menuOpen(player, button)) button.click();
+      button.blur();
+      await sleep(100); // zavírací animace menu ještě pod skrytím
+    } finally {
+      player.classList.remove(QUIET_MENU_CLASS);
+    }
   }
 
   function watchPlayer() {
